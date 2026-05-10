@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orchestr Ops</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: #f6f7f9; color: #1f2937; }
+    header { padding: 18px 24px; background: #ffffff; border-bottom: 1px solid #d8dee8; display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 20px; margin: 0; letter-spacing: 0; }
+    main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; }
+    section { background: #ffffff; border: 1px solid #d8dee8; border-radius: 8px; padding: 16px; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    textarea, select { width: 100%; box-sizing: border-box; border: 1px solid #c7d0dd; border-radius: 6px; padding: 10px; font: inherit; }
+    button { border: 0; border-radius: 6px; background: #136f63; color: white; padding: 10px 12px; font: inherit; cursor: pointer; }
+    button.secondary { background: #334155; }
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+    .row button { flex: 1; }
+    .node { border: 1px solid #e1e6ef; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+    .node strong { display: block; font-size: 14px; }
+    .meta { color: #64748b; font-size: 12px; margin-top: 3px; }
+    pre { background: #101827; color: #e5edf7; border-radius: 8px; padding: 14px; overflow: auto; min-height: 260px; }
+    @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Orchestr Ops</h1>
+    <button class="secondary" onclick="loadNodes()">刷新节点</button>
+  </header>
+  <main>
+    <section>
+      <h2>节点网络</h2>
+      <div id="nodes"></div>
+    </section>
+    <section>
+      <h2>智能运维任务</h2>
+      <textarea id="prompt" rows="4">检查所有节点健康</textarea>
+      <div class="row">
+        <button onclick="planIntent()">AI 建议</button>
+        <button onclick="runTask()">执行任务</button>
+      </div>
+      <p class="meta" id="suggestion">等待输入运维意图</p>
+      <pre id="output">暂无任务结果</pre>
+    </section>
+  </main>
+  <script>
+    let plannedOperation = "health_check";
+
+    async function loadNodes() {
+      const res = await fetch("/api/nodes");
+      const data = await res.json();
+      document.getElementById("nodes").innerHTML = data.members.map(node => `
+        <div class="node">
+          <strong>${node.node_id}</strong>
+          <div class="meta">${node.public_enabled ? "公网节点" : "私网节点"} · ${node.online ? "在线" : "离线"}</div>
+          <div class="meta">relay: ${node.relay_id || "-"} · address: ${node.address || "-"}</div>
+        </div>
+      `).join("");
+    }
+
+    async function planIntent() {
+      const prompt = document.getElementById("prompt").value;
+      const res = await fetch("/api/intent", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({prompt})
+      });
+      const data = await res.json();
+      plannedOperation = data.operation;
+      document.getElementById("suggestion").textContent = `${data.explanation} 操作: ${data.operation}`;
+    }
+
+    async function runTask() {
+      await planIntent();
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({operation: plannedOperation, target_node_ids: ["all"]})
+      });
+      const data = await res.json();
+      document.getElementById("output").textContent = JSON.stringify(data, null, 2);
+      await loadNodes();
+    }
+
+    loadNodes();
+  </script>
+</body>
+</html>
+

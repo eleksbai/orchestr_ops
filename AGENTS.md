@@ -2,9 +2,9 @@
 
 ## Project Structure & Module Organization
 
-This is a minimal Python project. The current entry point is `main.py`, and project metadata lives in `pyproject.toml`. Keep repository-level documentation in `README.md` and `AGENTS.md`.
+This is a Python 3.13 FastAPI prototype. The CLI entry point is `main.py`, package code lives in `orchestr_ops/`, and project metadata lives in `pyproject.toml`. Keep repository-level documentation in `README.md` and `AGENTS.md`.
 
-When the codebase grows, prefer moving application code into a package directory such as `orchestr_ops/` and keeping tests in `tests/`. Example layout:
+Use this layout as the project grows:
 
 ```text
 orchestr_ops/
@@ -20,12 +20,14 @@ Do not commit generated Python files, build artifacts, or virtual environments; 
 
 ## Build, Test, and Development Commands
 
-- `python main.py`: runs the current application entry point.
-- `python -m venv .venv`: creates a local virtual environment if one is not present.
-- `source .venv/bin/activate`: activates the local environment for development.
-- `python -m pip install -e .`: installs the project in editable mode.
+- `uv sync`: installs dependencies and the editable package into `.venv`.
+- `.venv/bin/python main.py demo`: starts a local brain, one public relay, and two private nodes.
+- `.venv/bin/orchestr-ops demo`: equivalent demo command after `uv sync`.
+- `.venv/bin/python main.py brain --entry http://127.0.0.1:9001`: starts only the brain UI/API.
+- `.venv/bin/python main.py node --id relay-a --port 9001`: starts a public relay node.
+- `.venv/bin/python main.py node --private --id private-b --relay http://127.0.0.1:9001`: starts a private node that joins through a relay.
 
-There is no dedicated build or test command configured yet. If tooling is added, expose common workflows through `pyproject.toml` or a `Makefile` and document them here.
+The local UI is served at `http://127.0.0.1:8000` in demo mode.
 
 ## Coding Style & Naming Conventions
 

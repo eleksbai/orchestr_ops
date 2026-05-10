@@ -8,3 +8,15 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Local editor and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/

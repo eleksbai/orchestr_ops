@@ -1,5 +1,4 @@
-def main():
-    print("Hello from orchestr-ops!")
+from orchestr_ops.cli import main
 
 
 if __name__ == "__main__":
