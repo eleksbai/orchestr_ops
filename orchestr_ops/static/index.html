@@ -7,85 +7,260 @@
   <style>
     :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body { margin: 0; background: #f6f7f9; color: #1f2937; }
-    header { padding: 18px 24px; background: #ffffff; border-bottom: 1px solid #d8dee8; display: flex; justify-content: space-between; align-items: center; }
+    header { padding: 14px 24px; background: #ffffff; border-bottom: 1px solid #d8dee8; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
     h1 { font-size: 20px; margin: 0; letter-spacing: 0; }
-    main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px; }
-    section { background: #ffffff; border: 1px solid #d8dee8; border-radius: 8px; padding: 16px; }
-    h2 { font-size: 15px; margin: 0 0 12px; }
-    textarea, select { width: 100%; box-sizing: border-box; border: 1px solid #c7d0dd; border-radius: 6px; padding: 10px; font: inherit; }
+    nav { display: flex; gap: 8px; }
     button { border: 0; border-radius: 6px; background: #136f63; color: white; padding: 10px 12px; font: inherit; cursor: pointer; }
     button.secondary { background: #334155; }
-    .row { display: flex; gap: 8px; margin-top: 10px; }
-    .row button { flex: 1; }
+    button.ghost { background: #e2e8f0; color: #1f2937; }
+    button.active { background: #136f63; color: white; }
+    button:disabled { cursor: not-allowed; opacity: 0.5; }
+    main { padding: 16px; }
+    section { background: #ffffff; border: 1px solid #d8dee8; border-radius: 8px; padding: 16px; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    textarea, input { width: 100%; box-sizing: border-box; border: 1px solid #c7d0dd; border-radius: 6px; padding: 10px; font: inherit; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .chat-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
     .node { border: 1px solid #e1e6ef; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
     .node strong { display: block; font-size: 14px; }
+    .node-edit { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
     .meta { color: #64748b; font-size: 12px; margin-top: 3px; }
-    pre { background: #101827; color: #e5edf7; border-radius: 8px; padding: 14px; overflow: auto; min-height: 260px; }
-    @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+    .messages { min-height: 420px; max-height: 60vh; overflow: auto; border: 1px solid #e1e6ef; border-radius: 8px; padding: 12px; background: #f8fafc; }
+    .message { max-width: 760px; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #ffffff; border: 1px solid #e1e6ef; }
+    .message.user { margin-left: auto; background: #ecfdf5; border-color: #bbf7d0; }
+    .message.assistant { background: #ffffff; }
+    .message.system { background: #eef2ff; border-color: #c7d2fe; }
+    .message pre { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+    .composer { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin-top: 12px; align-items: start; }
+    .filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: end; }
+    .table-wrap { overflow: auto; border: 1px solid #e1e6ef; border-radius: 8px; margin-top: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #e1e6ef; padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; color: #334155; font-weight: 600; }
+    td code { white-space: pre-wrap; word-break: break-word; }
+    @media (max-width: 900px) {
+      header, .composer { grid-template-columns: 1fr; flex-direction: column; align-items: stretch; }
+      .chat-layout, .filters { grid-template-columns: 1fr; }
+      nav { width: 100%; }
+      nav button { flex: 1; }
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>Orchestr Ops</h1>
-    <button class="secondary" onclick="loadNodes()">刷新节点</button>
+    <nav>
+      <button id="navChat" class="active" onclick="showView('chat')">运维对话</button>
+      <button id="navLogs" class="ghost" onclick="showView('logs')">执行日志</button>
+    </nav>
   </header>
   <main>
-    <section>
-      <h2>节点网络</h2>
-      <div id="nodes"></div>
-    </section>
-    <section>
-      <h2>智能运维任务</h2>
-      <textarea id="prompt" rows="4">检查所有节点健康</textarea>
-      <div class="row">
-        <button onclick="planIntent()">AI 建议</button>
-        <button onclick="runTask()">执行任务</button>
+    <div id="chatView" class="view active">
+      <div class="chat-layout">
+        <section>
+          <h2>节点网络</h2>
+          <button class="secondary" onclick="loadNodes()">刷新节点</button>
+          <div id="nodes" style="margin-top: 12px;"></div>
+        </section>
+        <section>
+          <h2>运维对话</h2>
+          <div id="messages" class="messages"></div>
+          <div class="composer">
+            <textarea id="prompt" rows="3">检查所有节点健康</textarea>
+            <button onclick="planIntent()">发送</button>
+            <button id="confirmButton" class="secondary" onclick="confirmPlan()" disabled>确认执行</button>
+          </div>
+        </section>
       </div>
-      <p class="meta" id="suggestion">等待输入运维意图</p>
-      <pre id="output">暂无任务结果</pre>
-    </section>
+    </div>
+    <div id="logsView" class="view">
+      <section>
+        <h2>执行日志</h2>
+        <div class="filters">
+          <input id="logNode" placeholder="节点名称或 ID" />
+          <input id="logStart" type="datetime-local" />
+          <input id="logEnd" type="datetime-local" />
+          <input id="logQuery" placeholder="关键字" />
+          <button onclick="loadLogs()">查询日志</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>节点</th>
+                <th>操作</th>
+                <th>状态</th>
+                <th>开始时间</th>
+                <th>耗时</th>
+                <th>参数</th>
+                <th>输出</th>
+              </tr>
+            </thead>
+            <tbody id="logs"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
   <script>
-    let plannedOperation = "health_check";
+    let currentPlan = null;
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+    }
+
+    function showView(view) {
+      document.getElementById("chatView").classList.toggle("active", view === "chat");
+      document.getElementById("logsView").classList.toggle("active", view === "logs");
+      document.getElementById("navChat").className = view === "chat" ? "active" : "ghost";
+      document.getElementById("navLogs").className = view === "logs" ? "active" : "ghost";
+      if (view === "logs") loadLogs();
+    }
+
+    function appendMessage(role, content, payload) {
+      const messages = document.getElementById("messages");
+      const detail = payload ? `<pre>${escapeHtml(JSON.stringify(payload, null, 2))}</pre>` : "";
+      messages.insertAdjacentHTML(
+        "beforeend",
+        `<div class="message ${role}"><div>${escapeHtml(content)}</div>${detail}</div>`
+      );
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    async function loadChatMessages() {
+      const res = await fetch("/api/chat/messages?limit=100");
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("messages").innerHTML = "";
+      data.messages.forEach(message => appendMessage(message.role, message.content, message.payload));
+    }
 
     async function loadNodes() {
       const res = await fetch("/api/nodes");
       const data = await res.json();
       document.getElementById("nodes").innerHTML = data.members.map(node => `
         <div class="node">
-          <strong>${node.node_id}</strong>
+          <strong>${escapeHtml(node.display_name || node.node_id)}</strong>
+          <div class="meta">id: ${escapeHtml(node.node_id)}</div>
           <div class="meta">${node.public_enabled ? "公网节点" : "私网节点"} · ${node.online ? "在线" : "离线"}</div>
-          <div class="meta">relay: ${node.relay_id || "-"} · address: ${node.address || "-"}</div>
+          <div class="meta">relay: ${escapeHtml(node.relay_id || "-")} · address: ${escapeHtml(node.address || "-")}</div>
+          <div class="node-edit">
+            <input id="name-${escapeHtml(node.node_id)}" value="${escapeHtml(node.display_name || "")}" placeholder="节点名称" />
+            <button class="secondary" onclick="saveNodeName('${escapeHtml(node.node_id)}')">保存</button>
+          </div>
         </div>
       `).join("");
     }
 
+    async function saveNodeName(nodeId) {
+      const input = document.getElementById(`name-${nodeId}`);
+      const res = await fetch(`/api/nodes/${encodeURIComponent(nodeId)}`, {
+        method: "PATCH",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({display_name: input.value.trim()})
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        appendMessage("system", data.detail || "节点命名失败");
+        return;
+      }
+      await loadNodes();
+    }
+
     async function planIntent() {
-      const prompt = document.getElementById("prompt").value;
+      const prompt = document.getElementById("prompt").value.trim();
+      if (!prompt) return;
+      appendMessage("user", prompt);
       const res = await fetch("/api/intent", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({prompt})
       });
       const data = await res.json();
-      plannedOperation = data.operation;
-      document.getElementById("suggestion").textContent = `${data.explanation} 操作: ${data.operation}`;
+      if (!res.ok) {
+        appendMessage("system", data.detail || "规划失败");
+        return;
+      }
+      currentPlan = data;
+      document.getElementById("confirmButton").disabled = false;
+      appendMessage(
+        "assistant",
+        `${data.explanation} 目标: ${(data.target_names || [data.target]).join(", ")} 操作: ${data.operation}`,
+        data
+      );
+      await loadChatMessages();
     }
 
-    async function runTask() {
-      await planIntent();
+    async function confirmPlan() {
+      if (!currentPlan) return;
+      document.getElementById("confirmButton").disabled = true;
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({operation: plannedOperation, target_node_ids: ["all"]})
+        body: JSON.stringify({
+          operation: currentPlan.operation,
+          target_node_ids: currentPlan.target_node_ids,
+          params: {}
+        })
       });
       const data = await res.json();
-      document.getElementById("output").textContent = JSON.stringify(data, null, 2);
+      if (!res.ok) {
+        appendMessage("system", data.detail || "执行失败");
+        return;
+      }
+      appendMessage("system", "执行完成。", data);
+      currentPlan = null;
       await loadNodes();
+      await loadChatMessages();
+    }
+
+    function toSeconds(value) {
+      if (!value) return "";
+      return String(new Date(value).getTime() / 1000);
+    }
+
+    function formatTime(seconds) {
+      return new Date(seconds * 1000).toLocaleString();
+    }
+
+    function compactJson(value) {
+      return JSON.stringify(value || {});
+    }
+
+    async function loadLogs() {
+      const params = new URLSearchParams();
+      const node = document.getElementById("logNode").value.trim();
+      const start = toSeconds(document.getElementById("logStart").value);
+      const end = toSeconds(document.getElementById("logEnd").value);
+      const q = document.getElementById("logQuery").value.trim();
+      if (node) params.set("node_id", node);
+      if (start) params.set("start_time", start);
+      if (end) params.set("end_time", end);
+      if (q) params.set("q", q);
+      params.set("limit", "100");
+      const res = await fetch(`/api/logs?${params.toString()}`);
+      const data = await res.json();
+      document.getElementById("logs").innerHTML = (data.logs || []).map(log => `
+        <tr>
+          <td>${escapeHtml(log.display_name || log.node_id)}<div class="meta">${escapeHtml(log.node_id)}</div></td>
+          <td>${escapeHtml(log.operation)}</td>
+          <td>${log.ok ? "成功" : "失败"}</td>
+          <td>${formatTime(log.started_at)}</td>
+          <td>${log.duration_ms} ms</td>
+          <td><code>${escapeHtml(compactJson(log.params))}</code></td>
+          <td><code>${escapeHtml(compactJson(log.result))}</code></td>
+        </tr>
+      `).join("");
     }
 
     loadNodes();
+    loadChatMessages();
   </script>
 </body>
 </html>
-

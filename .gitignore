@@ -20,3 +20,9 @@ wheels/
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Runtime data
+var/
+
+# Local secrets
+config/llm.json

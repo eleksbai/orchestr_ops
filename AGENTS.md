@@ -2,13 +2,15 @@
 
 ## Project Structure & Module Organization
 
-This is a Python 3.13 FastAPI prototype. The CLI entry point is `main.py`, package code lives in `orchestr_ops/`, and project metadata lives in `pyproject.toml`. Keep repository-level documentation in `README.md` and `AGENTS.md`.
+This is a Python 3.13 FastAPI prototype with separate Brain and Node services. Service package code lives in `orchestr_ops/brain/` and `orchestr_ops/node/`, shared helpers live directly under `orchestr_ops/`, and project metadata lives in `pyproject.toml`. Keep repository-level documentation in `README.md` and `AGENTS.md`.
 
 Use this layout as the project grows:
 
 ```text
 orchestr_ops/
   __init__.py
+  brain/
+  node/
   ...
 tests/
   test_*.py
@@ -21,13 +23,16 @@ Do not commit generated Python files, build artifacts, or virtual environments; 
 ## Build, Test, and Development Commands
 
 - `uv sync`: installs dependencies and the editable package into `.venv`.
-- `.venv/bin/python main.py demo`: starts a local brain, one public relay, and two private nodes.
-- `.venv/bin/orchestr-ops demo`: equivalent demo command after `uv sync`.
-- `.venv/bin/python main.py brain --entry http://127.0.0.1:9001`: starts only the brain UI/API.
-- `.venv/bin/python main.py node --id relay-a --port 9001`: starts a public relay node.
-- `.venv/bin/python main.py node --private --id private-b --relay http://127.0.0.1:9001`: starts a private node that joins through a relay.
+- `.venv/bin/python run_brain.py init-config`: creates the default LangChain LLM config at `config/llm.json`.
+- `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001`: starts the Brain UI/API service from the root entry point.
+- `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001 --db-path var/orchestr_ops.sqlite3`: starts Brain with an explicit SQLite log database.
+- `.venv/bin/python run_node.py --id relay-a --port 9001`: starts a public relay Node service from the root entry point.
+- `.venv/bin/python run_node.py --private --id private-b --relay http://127.0.0.1:9001`: starts a private Node agent from the root entry point.
+- `.venv/bin/orchestr-brain --entry http://127.0.0.1:9001`: installed wrapper equivalent for the Brain service.
+- `.venv/bin/orchestr-node --id relay-a --port 9001`: installed wrapper equivalent for the Node service.
 
-The local UI is served at `http://127.0.0.1:8000` in demo mode.
+The local UI is served at `http://127.0.0.1:8000` when the Brain service runs with the default port.
+Node `--id` is optional; when omitted, the node uses a stable `node-<12 character hash>` derived from the machine ID. Keep manually specifying IDs when running multiple nodes on the same host.
 
 ## Coding Style & Naming Conventions
 

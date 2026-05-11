@@ -7,12 +7,16 @@ requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115.0",
     "httpx>=0.28.0",
+    "langchain-community>=0.3.0",
+    "langchain-deepseek>=0.1.0",
+    "dashscope>=1.20.0",
     "uvicorn[standard]>=0.34.0",
     "websockets>=15.0",
 ]
 
 [project.scripts]
-orchestr-ops = "orchestr_ops.cli:main"
+orchestr-brain = "run_brain:main"
+orchestr-node = "run_node:main"
 
 [build-system]
 requires = ["hatchling"]
