@@ -15,6 +15,7 @@ class NodeState:
     node_id: str
     public_url: str
     public_enabled: bool = True
+    commands_config_path: str = "config/commands.json"
     members: dict[str, dict[str, Any]] = field(default_factory=dict)
     private_sockets: dict[str, WebSocket] = field(default_factory=dict)
     pending_private: dict[str, asyncio.Future] = field(default_factory=dict)

@@ -49,11 +49,13 @@ def build_execution_log(
     received_at: float,
     started_at: float,
     finished_at: float,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
     return {
         "log_id": str(uuid.uuid4()),
         "node_id": node_id,
         "task_id": task_id,
+        "conversation_id": conversation_id,
         "operation": operation,
         "params": params,
         "result": result,

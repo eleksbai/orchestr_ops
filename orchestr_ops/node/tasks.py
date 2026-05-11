@@ -13,12 +13,17 @@ from .state import NodeState
 
 
 async def run_on_target(
-    state: NodeState, target: str, operation: str, params: dict[str, Any], task_id: str
+    state: NodeState,
+    target: str,
+    operation: str,
+    params: dict[str, Any],
+    task_id: str,
+    conversation_id: str | None = None,
 ) -> dict[str, Any]:
     if target == state.node_id:
         received_at = time.time()
         started_at = time.time()
-        result = await execute_operation(state.node_id, operation, params)
+        result = await execute_operation(state.node_id, operation, params, state.commands_config_path)
         finished_at = time.time()
         state.logs.add(
             build_execution_log(
@@ -30,6 +35,7 @@ async def run_on_target(
                 received_at=received_at,
                 started_at=started_at,
                 finished_at=finished_at,
+                conversation_id=conversation_id,
             )
         )
         return result
@@ -38,7 +44,15 @@ async def run_on_target(
         websocket = state.private_sockets[target]
         future = asyncio.get_running_loop().create_future()
         state.pending_private[task_id] = future
-        await websocket.send_json({"type": "task", "task_id": task_id, "operation": operation, "params": params})
+        await websocket.send_json(
+            {
+                "type": "task",
+                "task_id": task_id,
+                "conversation_id": conversation_id,
+                "operation": operation,
+                "params": params,
+            }
+        )
         try:
             return await asyncio.wait_for(future, timeout=10)
         except TimeoutError:
@@ -58,7 +72,13 @@ async def run_on_target(
     async with httpx.AsyncClient(timeout=12, trust_env=False) as client:
         response = await client.post(
             f"{relay_address.rstrip('/')}/node/tasks",
-            json={"task_id": task_id, "operation": operation, "target_node_ids": [target], "params": params},
+            json={
+                "task_id": task_id,
+                "conversation_id": conversation_id,
+                "operation": operation,
+                "target_node_ids": [target],
+                "params": params,
+            },
         )
         response.raise_for_status()
         forwarded = response.json()

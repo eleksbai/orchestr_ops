@@ -24,8 +24,10 @@ Do not commit generated Python files, build artifacts, or virtual environments; 
 
 - `uv sync`: installs dependencies and the editable package into `.venv`.
 - `.venv/bin/python run_brain.py init-config`: creates the default LangChain LLM config at `config/llm.json`.
+- `.venv/bin/python run_brain.py init-blacklist`: creates the default Brain-side high-risk blacklist at `config/blacklist.json`.
 - `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001`: starts the Brain UI/API service from the root entry point.
 - `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001 --db-path var/orchestr_ops.sqlite3`: starts Brain with an explicit SQLite log database.
+- `.venv/bin/python run_node.py init-commands`: creates the default Node command templates at `config/commands.json`.
 - `.venv/bin/python run_node.py --id relay-a --port 9001`: starts a public relay Node service from the root entry point.
 - `.venv/bin/python run_node.py --private --id private-b --relay http://127.0.0.1:9001`: starts a private Node agent from the root entry point.
 - `.venv/bin/orchestr-brain --entry http://127.0.0.1:9001`: installed wrapper equivalent for the Brain service.
@@ -42,12 +44,12 @@ Keep modules focused and small. Prefer type hints for new public functions, and 
 
 ## Testing Guidelines
 
-No test framework is configured yet. For new behavior, add `pytest` and place tests under `tests/` using names like `test_main.py` and `test_<feature>.py`.
+Pytest is configured as a project dependency. For new behavior, place tests under `tests/` using names like `test_main.py` and `test_<feature>.py`.
 
-Recommended command once tests exist:
+Recommended command:
 
 ```bash
-python -m pytest
+.venv/bin/python -m pytest
 ```
 
 Tests should cover observable behavior and edge cases. Keep unit tests fast and deterministic; avoid network or filesystem dependencies unless explicitly isolated with fixtures.
@@ -60,4 +62,4 @@ Pull requests should include a short description, the reason for the change, and
 
 ## Security & Configuration Tips
 
-Do not commit secrets, local environment files, or machine-specific configuration. Keep dependency changes explicit in `pyproject.toml`, and document any required environment variables in `README.md`.
+Do not commit secrets, local environment files, machine-specific configuration, runtime SQLite files, or knowledge-base data. `config/llm.json`, `var/`, and `data/kb/` are ignored. Brain owns planning, auditing, and blacklist firewall checks; Node only executes predefined operations from fixed command templates.

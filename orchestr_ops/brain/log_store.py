@@ -26,6 +26,7 @@ class LogStore:
                     log_id TEXT PRIMARY KEY,
                     node_id TEXT NOT NULL,
                     task_id TEXT NOT NULL,
+                    conversation_id TEXT,
                     operation TEXT NOT NULL,
                     params_json TEXT NOT NULL,
                     result_json TEXT NOT NULL,
@@ -41,12 +42,16 @@ class LogStore:
             )
             connection.execute("CREATE INDEX IF NOT EXISTS idx_execution_logs_node_id ON execution_logs(node_id)")
             connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_execution_logs_conversation_id ON execution_logs(conversation_id)"
+            )
+            connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_execution_logs_started_at ON execution_logs(started_at)"
             )
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS chat_messages (
                     message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    conversation_id TEXT NOT NULL,
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     payload_json TEXT NOT NULL,
@@ -55,6 +60,9 @@ class LogStore:
                 """
             )
             connection.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_created_at ON chat_messages(created_at)")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation_id ON chat_messages(conversation_id)"
+            )
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS nodes (
@@ -156,6 +164,7 @@ class LogStore:
                 log["log_id"],
                 log["node_id"],
                 log["task_id"],
+                log.get("conversation_id"),
                 log["operation"],
                 json.dumps(log.get("params") or {}, ensure_ascii=False),
                 json.dumps(log.get("result") or {}, ensure_ascii=False),
@@ -174,10 +183,10 @@ class LogStore:
             connection.executemany(
                 """
                 INSERT OR IGNORE INTO execution_logs (
-                    log_id, node_id, task_id, operation, params_json, result_json,
+                    log_id, node_id, task_id, conversation_id, operation, params_json, result_json,
                     received_at, started_at, finished_at, duration_ms, ok, error, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -190,6 +199,7 @@ class LogStore:
         start_time: float | None = None,
         end_time: float | None = None,
         q: str | None = None,
+        conversation_id: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
         clauses: list[str] = []
@@ -204,17 +214,20 @@ class LogStore:
         if end_time is not None:
             clauses.append("l.started_at <= ?")
             values.append(end_time)
+        if conversation_id:
+            clauses.append("l.conversation_id = ?")
+            values.append(conversation_id)
         if q:
             clauses.append(
                 """
                 (
-                    l.node_id LIKE ? OR n.display_name LIKE ? OR l.task_id LIKE ? OR
+                    l.node_id LIKE ? OR n.display_name LIKE ? OR l.task_id LIKE ? OR l.conversation_id LIKE ? OR
                     l.operation LIKE ? OR l.params_json LIKE ? OR l.result_json LIKE ? OR l.error LIKE ?
                 )
                 """
             )
             pattern = f"%{q}%"
-            values.extend([pattern, pattern, pattern, pattern, pattern, pattern, pattern])
+            values.extend([pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         values.append(limit)
         with self._connect() as connection:
@@ -225,6 +238,7 @@ class LogStore:
                     l.node_id,
                     n.display_name,
                     l.task_id,
+                    l.conversation_id,
                     l.operation,
                     l.params_json,
                     l.result_json,
@@ -245,14 +259,16 @@ class LogStore:
             ).fetchall()
         return [self._row_to_log(row) for row in rows]
 
-    def add_chat_message(self, *, role: str, content: str, payload: dict[str, Any], created_at: float) -> None:
+    def add_chat_message(
+        self, *, conversation_id: str, role: str, content: str, payload: dict[str, Any], created_at: float
+    ) -> None:
         with self._connect() as connection:
             connection.execute(
                 """
-                INSERT INTO chat_messages (role, content, payload_json, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO chat_messages (conversation_id, role, content, payload_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (role, content, json.dumps(payload, ensure_ascii=False), created_at),
+                (conversation_id, role, content, json.dumps(payload, ensure_ascii=False), created_at),
             )
 
     def chat_messages(self, *, limit: int = 100) -> list[dict[str, Any]]:
@@ -268,6 +284,7 @@ class LogStore:
         return [
             {
                 "message_id": row["message_id"],
+                "conversation_id": row["conversation_id"],
                 "role": row["role"],
                 "content": row["content"],
                 "payload": json.loads(row["payload_json"]),
@@ -283,6 +300,7 @@ class LogStore:
             "node_id": row["node_id"],
             "display_name": row["display_name"],
             "task_id": row["task_id"],
+            "conversation_id": row["conversation_id"],
             "operation": row["operation"],
             "params": json.loads(row["params_json"]),
             "result": json.loads(row["result_json"]),

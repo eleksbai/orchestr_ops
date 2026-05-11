@@ -23,6 +23,7 @@ htmlcov/
 
 # Runtime data
 var/
+data/kb/
 
 # Local secrets
 config/llm.json

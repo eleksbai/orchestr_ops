@@ -7,41 +7,54 @@
   <style>
     :root { color-scheme: light; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     body { margin: 0; background: #f6f7f9; color: #1f2937; }
-    header { padding: 14px 24px; background: #ffffff; border-bottom: 1px solid #d8dee8; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    header { padding: 14px 24px; background: #fff; border-bottom: 1px solid #d8dee8; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
     h1 { font-size: 20px; margin: 0; letter-spacing: 0; }
     nav { display: flex; gap: 8px; }
     button { border: 0; border-radius: 6px; background: #136f63; color: white; padding: 10px 12px; font: inherit; cursor: pointer; }
     button.secondary { background: #334155; }
+    button.danger { background: #b42318; }
     button.ghost { background: #e2e8f0; color: #1f2937; }
     button.active { background: #136f63; color: white; }
     button:disabled { cursor: not-allowed; opacity: 0.5; }
     main { padding: 16px; }
-    section { background: #ffffff; border: 1px solid #d8dee8; border-radius: 8px; padding: 16px; }
+    section { background: #fff; border: 1px solid #d8dee8; border-radius: 8px; padding: 16px; }
     h2 { font-size: 15px; margin: 0 0 12px; }
     textarea, input { width: 100%; box-sizing: border-box; border: 1px solid #c7d0dd; border-radius: 6px; padding: 10px; font: inherit; }
     .view { display: none; }
     .view.active { display: block; }
     .chat-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
-    .node { border: 1px solid #e1e6ef; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
-    .node strong { display: block; font-size: 14px; }
+    .node, .doc { border: 1px solid #e1e6ef; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+    .node strong, .doc strong { display: block; font-size: 14px; }
     .node-edit { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
     .meta { color: #64748b; font-size: 12px; margin-top: 3px; }
     .messages { min-height: 420px; max-height: 60vh; overflow: auto; border: 1px solid #e1e6ef; border-radius: 8px; padding: 12px; background: #f8fafc; }
-    .message { max-width: 760px; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #ffffff; border: 1px solid #e1e6ef; }
+    .message { max-width: 820px; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; background: #fff; border: 1px solid #e1e6ef; }
     .message.user { margin-left: auto; background: #ecfdf5; border-color: #bbf7d0; }
-    .message.assistant { background: #ffffff; }
     .message.system { background: #eef2ff; border-color: #c7d2fe; }
-    .message pre { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+    .message-time { color: #64748b; font-size: 12px; margin-bottom: 4px; }
+    .message pre, pre.preview { margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; font-size: 12px; }
     .composer { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; margin-top: 12px; align-items: start; }
-    .filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: end; }
+    .filters, .kb-layout { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: end; }
+    .kb-layout { grid-template-columns: 360px 1fr; align-items: start; }
     .table-wrap { overflow: auto; border: 1px solid #e1e6ef; border-radius: 8px; margin-top: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #e1e6ef; padding: 8px; text-align: left; vertical-align: top; }
     th { background: #f8fafc; color: #334155; font-weight: 600; }
     td code { white-space: pre-wrap; word-break: break-word; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .steps { margin: 8px 0 0; padding-left: 18px; color: #334155; font-size: 13px; }
+    .pill { display: inline-block; border-radius: 999px; padding: 2px 8px; background: #e2e8f0; color: #334155; font-size: 12px; margin-right: 6px; }
+    .typing { display: inline-flex; align-items: center; gap: 4px; color: #64748b; }
+    .typing span { width: 6px; height: 6px; border-radius: 999px; background: #64748b; animation: typing 1s infinite ease-in-out; }
+    .typing span:nth-child(2) { animation-delay: 0.15s; }
+    .typing span:nth-child(3) { animation-delay: 0.3s; }
+    .audit-log { width: 100%; margin-top: 10px; border: 1px solid #e1e6ef; border-radius: 6px; overflow: auto; }
+    .audit-log table { min-width: 680px; }
+    .audit-log th, .audit-log td { font-size: 12px; }
+    @keyframes typing { 0%, 80%, 100% { transform: translateY(0); opacity: 0.45; } 40% { transform: translateY(-4px); opacity: 1; } }
     @media (max-width: 900px) {
       header, .composer { grid-template-columns: 1fr; flex-direction: column; align-items: stretch; }
-      .chat-layout, .filters { grid-template-columns: 1fr; }
+      .chat-layout, .filters, .kb-layout { grid-template-columns: 1fr; }
       nav { width: 100%; }
       nav button { flex: 1; }
     }
@@ -53,6 +66,7 @@
     <nav>
       <button id="navChat" class="active" onclick="showView('chat')">运维对话</button>
       <button id="navLogs" class="ghost" onclick="showView('logs')">执行日志</button>
+      <button id="navKb" class="ghost" onclick="showView('kb')">知识库</button>
     </nav>
   </header>
   <main>
@@ -68,7 +82,7 @@
           <div id="messages" class="messages"></div>
           <div class="composer">
             <textarea id="prompt" rows="3">检查所有节点健康</textarea>
-            <button onclick="planIntent()">发送</button>
+            <button id="sendButton" onclick="handleSendButton()">发送</button>
             <button id="confirmButton" class="secondary" onclick="confirmPlan()" disabled>确认执行</button>
           </div>
         </section>
@@ -82,55 +96,176 @@
           <input id="logStart" type="datetime-local" />
           <input id="logEnd" type="datetime-local" />
           <input id="logQuery" placeholder="关键字" />
+          <input id="logConversation" placeholder="对话标识" />
           <button onclick="loadLogs()">查询日志</button>
         </div>
         <div class="table-wrap">
           <table>
-            <thead>
-              <tr>
-                <th>节点</th>
-                <th>操作</th>
-                <th>状态</th>
-                <th>开始时间</th>
-                <th>耗时</th>
-                <th>参数</th>
-                <th>输出</th>
-              </tr>
-            </thead>
+            <thead><tr><th>节点</th><th>操作</th><th>对话标识</th><th>状态</th><th>开始时间</th><th>耗时</th><th>参数</th><th>输出</th></tr></thead>
             <tbody id="logs"></tbody>
           </table>
         </div>
       </section>
     </div>
+    <div id="kbView" class="view">
+      <div class="kb-layout">
+        <section>
+          <h2>知识库</h2>
+          <input id="kbFile" type="file" accept=".md,text/markdown" />
+          <div class="actions">
+            <button onclick="uploadKb()">上传</button>
+            <button class="secondary" onclick="loadKb()">刷新</button>
+          </div>
+          <div id="documents" style="margin-top: 12px;"></div>
+        </section>
+        <section>
+          <h2>在线预览</h2>
+          <pre id="preview" class="preview"></pre>
+        </section>
+      </div>
+    </div>
   </main>
   <script>
     let currentPlan = null;
+    let activeRunId = null;
+    let isBusy = false;
+    let stopRequested = false;
+    let typingMessageId = null;
 
     function escapeHtml(value) {
       return String(value)
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#039;");
+        .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
     }
 
     function showView(view) {
-      document.getElementById("chatView").classList.toggle("active", view === "chat");
-      document.getElementById("logsView").classList.toggle("active", view === "logs");
-      document.getElementById("navChat").className = view === "chat" ? "active" : "ghost";
-      document.getElementById("navLogs").className = view === "logs" ? "active" : "ghost";
+      for (const name of ["chat", "logs", "kb"]) {
+        document.getElementById(`${name}View`).classList.toggle("active", view === name);
+        document.getElementById(`nav${name[0].toUpperCase()}${name.slice(1)}`).className = view === name ? "active" : "ghost";
+      }
       if (view === "logs") loadLogs();
+      if (view === "kb") loadKb();
     }
 
-    function appendMessage(role, content, payload) {
+    function appendMessage(role, content, payload, createdAt) {
       const messages = document.getElementById("messages");
-      const detail = payload ? `<pre>${escapeHtml(JSON.stringify(payload, null, 2))}</pre>` : "";
+      const detail = payload ? renderPayload(payload) : "";
+      const time = createdAt ? `<div class="message-time">${escapeHtml(formatTime(createdAt))}</div>` : "";
+      messages.insertAdjacentHTML("beforeend", `<div class="message ${role}">${time}<div>${escapeHtml(content)}</div>${detail}</div>`);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function appendTyping() {
+      removeTyping();
+      typingMessageId = `typing-${Date.now()}`;
+      const messages = document.getElementById("messages");
       messages.insertAdjacentHTML(
         "beforeend",
-        `<div class="message ${role}"><div>${escapeHtml(content)}</div>${detail}</div>`
+        `<div id="${typingMessageId}" class="message assistant"><div class="typing"><span></span><span></span><span></span><em>正在处理</em></div></div>`
       );
       messages.scrollTop = messages.scrollHeight;
+    }
+
+    function removeTyping() {
+      if (!typingMessageId) return;
+      const element = document.getElementById(typingMessageId);
+      if (element) element.remove();
+      typingMessageId = null;
+    }
+
+    function setBusy(value) {
+      isBusy = value;
+      const button = document.getElementById("sendButton");
+      button.className = value ? "danger" : "";
+      button.textContent = value ? (stopRequested ? "停止中" : "停止") : "发送";
+      button.disabled = value && stopRequested;
+    }
+
+    function newRunId() {
+      if (crypto.randomUUID) return crypto.randomUUID();
+      return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+
+    function handleSendButton() {
+      if (isBusy) {
+        stopRun();
+      } else {
+        planIntent();
+      }
+    }
+
+    function renderPayload(payload) {
+      const parts = [];
+      if (payload.audit_status) {
+        parts.push(`<div class="meta"><span class="pill">审计: ${escapeHtml(payload.audit_status)}</span><span class="pill">风险: ${escapeHtml(payload.risk_level || "-")}</span></div>`);
+      }
+      if (payload.planning_round_count || payload.stop_reason) {
+        parts.push(`<div class="meta">规划轮次: ${escapeHtml(payload.planning_round_count || 0)}/${escapeHtml(payload.max_planning_rounds || "-")} · 停止原因: ${escapeHtml(payload.stop_reason || "-")}</div>`);
+      }
+      if (Array.isArray(payload.audit_log) && payload.audit_log.length) {
+        parts.push(renderAuditLog(payload.audit_log));
+      }
+      if (Array.isArray(payload.rounds) && payload.rounds.length) {
+        parts.push(renderRounds(payload.rounds));
+      }
+      if (Array.isArray(payload.steps) && payload.steps.length) {
+        if (!Array.isArray(payload.audit_log) || !payload.audit_log.length) {
+          parts.push(`<ol class="steps">${payload.steps.map(step => `<li>${escapeHtml(step.operation)} · ${escapeHtml((step.target_names || ["all"]).join(", "))}${step.reason ? ` · ${escapeHtml(step.reason)}` : ""}</li>`).join("")}</ol>`);
+        }
+      }
+      if (payload.execution_summary) {
+        const summary = payload.execution_summary;
+        parts.push(`<div class="meta">节点步骤: ${escapeHtml(summary.total_node_steps || 0)} · 失败: ${escapeHtml(summary.failed_node_steps || 0)} · 跳过: ${escapeHtml(summary.skipped_step_count || 0)}</div>`);
+        if (Array.isArray(summary.command_evidence) && summary.command_evidence.length) {
+          parts.push(renderCommandEvidence(summary.command_evidence));
+        }
+        if (Array.isArray(summary.skipped_steps) && summary.skipped_steps.length) {
+          parts.push(`<ol class="steps">${summary.skipped_steps.map(step => `<li>已跳过 ${escapeHtml(step.operation)} · ${escapeHtml((step.target_node_ids || ["all"]).join(", "))}</li>`).join("")}</ol>`);
+        }
+      }
+      if (payload.log_query) {
+        parts.push(`<div class="actions"><button class="secondary" onclick="openLogs('${encodeURIComponent(JSON.stringify(payload.log_query))}')">查看执行日志</button></div>`);
+      }
+      return parts.join("");
+    }
+
+    function renderAuditLog(rows) {
+      return `<div class="audit-log"><table>
+        <thead><tr><th>机器</th><th>操作</th><th>审核结果</th><th>操作说明</th></tr></thead>
+        <tbody>${rows.map(row => `
+          <tr>
+            <td>${escapeHtml(row.machine || "-")}</td>
+            <td>${escapeHtml(row.operation || "-")}</td>
+            <td>${escapeHtml(row.audit_result || "-")}</td>
+            <td>${escapeHtml(row.description || "-")}</td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+    }
+
+    function renderRounds(rounds) {
+      return `<ol class="steps">${rounds.map(item => {
+        const summary = item.execution_summary || {};
+        return `<li>第 ${escapeHtml(item.round)} 轮 · ${escapeHtml(item.decision || "-")} · 节点步骤 ${escapeHtml(summary.total_node_steps || 0)} · 失败 ${escapeHtml(summary.failed_node_steps || 0)}${item.replan_explanation ? ` · ${escapeHtml(item.replan_explanation)}` : ""}</li>`;
+      }).join("")}</ol>`;
+    }
+
+    function renderCommandEvidence(items) {
+      return `<ol class="steps">${items.slice(0, 5).map(item => {
+        const output = item.stderr_excerpt || item.stdout_excerpt || "";
+        const firstLine = String(output).split("\n").find(Boolean) || "-";
+        const state = item.service_state && item.service_state !== "unknown" ? ` · ${escapeHtml(item.service_state)}` : "";
+        return `<li>${escapeHtml(item.node_id || "-")} · ${escapeHtml(item.operation || "-")} · rc=${escapeHtml(item.returncode ?? "-")} · ${escapeHtml(item.duration_ms ?? "-")} ms${state} · ${escapeHtml(firstLine)}</li>`;
+      }).join("")}</ol>`;
+    }
+
+    function openLogs(encodedQuery) {
+      const query = JSON.parse(decodeURIComponent(encodedQuery));
+      showView("logs");
+      document.getElementById("logQuery").value = query.q || "";
+      document.getElementById("logConversation").value = query.conversation_id || "";
+      if (query.start_time) document.getElementById("logStart").value = toDatetimeLocal(query.start_time);
+      if (query.end_time) document.getElementById("logEnd").value = toDatetimeLocal(query.end_time);
+      loadLogs();
     }
 
     async function loadChatMessages() {
@@ -138,7 +273,7 @@
       if (!res.ok) return;
       const data = await res.json();
       document.getElementById("messages").innerHTML = "";
-      data.messages.forEach(message => appendMessage(message.role, message.content, message.payload));
+      data.messages.forEach(message => appendMessage(message.role, message.content, message.payload, message.created_at));
     }
 
     async function loadNodes() {
@@ -154,84 +289,111 @@
             <input id="name-${escapeHtml(node.node_id)}" value="${escapeHtml(node.display_name || "")}" placeholder="节点名称" />
             <button class="secondary" onclick="saveNodeName('${escapeHtml(node.node_id)}')">保存</button>
           </div>
-        </div>
-      `).join("");
+        </div>`).join("");
     }
 
     async function saveNodeName(nodeId) {
       const input = document.getElementById(`name-${nodeId}`);
       const res = await fetch(`/api/nodes/${encodeURIComponent(nodeId)}`, {
-        method: "PATCH",
-        headers: {"Content-Type": "application/json"},
+        method: "PATCH", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({display_name: input.value.trim()})
       });
-      if (!res.ok) {
-        const data = await res.json();
-        appendMessage("system", data.detail || "节点命名失败");
-        return;
-      }
+      if (!res.ok) appendMessage("system", (await res.json()).detail || "节点命名失败");
       await loadNodes();
     }
 
     async function planIntent() {
       const prompt = document.getElementById("prompt").value.trim();
-      if (!prompt) return;
-      appendMessage("user", prompt);
-      const res = await fetch("/api/intent", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({prompt})
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        appendMessage("system", data.detail || "规划失败");
-        return;
+      if (!prompt || isBusy) return;
+      const conversationId = newRunId();
+      appendMessage("user", prompt, {conversation_id: conversationId}, Date.now() / 1000);
+      activeRunId = newRunId();
+      stopRequested = false;
+      setBusy(true);
+      appendTyping();
+      document.getElementById("confirmButton").disabled = true;
+      try {
+        const res = await fetch("/api/intent", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({prompt, run_id: activeRunId, conversation_id: conversationId})
+        });
+        const data = await res.json();
+        removeTyping();
+        if (!res.ok) {
+          appendMessage("system", data.detail || "规划失败");
+          return;
+        }
+        currentPlan = data;
+        document.getElementById("confirmButton").disabled = data.audit_status !== "review";
+        const status = data.auto_executed ? "已自动执行" : "等待人工确认";
+        appendMessage("assistant", data.analysis || `${data.explanation} 审计: ${data.audit_status}/${data.risk_level}，${status}`, data, data.created_at || Date.now() / 1000);
+        await loadChatMessages();
+        if (data.auto_executed) await loadLogs();
+      } finally {
+        removeTyping();
+        activeRunId = null;
+        stopRequested = false;
+        setBusy(false);
       }
-      currentPlan = data;
-      document.getElementById("confirmButton").disabled = false;
-      appendMessage(
-        "assistant",
-        `${data.explanation} 目标: ${(data.target_names || [data.target]).join(", ")} 操作: ${data.operation}`,
-        data
-      );
-      await loadChatMessages();
     }
 
     async function confirmPlan() {
-      if (!currentPlan) return;
+      if (!currentPlan || !currentPlan.plan_id || isBusy) return;
+      activeRunId = newRunId();
+      stopRequested = false;
+      setBusy(true);
+      appendTyping();
       document.getElementById("confirmButton").disabled = true;
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({
-          operation: currentPlan.operation,
-          target_node_ids: currentPlan.target_node_ids,
-          params: {}
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        appendMessage("system", data.detail || "执行失败");
-        return;
+      try {
+        const res = await fetch(`/api/plans/${encodeURIComponent(currentPlan.plan_id)}/execute`, {
+          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run_id: activeRunId})
+        });
+        const data = await res.json();
+        removeTyping();
+        if (!res.ok) {
+          appendMessage("system", data.detail || "执行失败");
+          return;
+        }
+        appendMessage("system", data.analysis || "执行完成。", data, data.created_at || Date.now() / 1000);
+        currentPlan = null;
+        await loadChatMessages();
+        await loadLogs();
+      } finally {
+        removeTyping();
+        activeRunId = null;
+        stopRequested = false;
+        setBusy(false);
       }
-      appendMessage("system", "执行完成。", data);
-      currentPlan = null;
-      await loadNodes();
-      await loadChatMessages();
     }
 
-    function toSeconds(value) {
-      if (!value) return "";
-      return String(new Date(value).getTime() / 1000);
+    async function stopRun() {
+      if (!activeRunId || stopRequested) return;
+      stopRequested = true;
+      setBusy(true);
+      const res = await fetch(`/api/runs/${encodeURIComponent(activeRunId)}/stop`, {method: "POST"});
+      if (!res.ok) {
+        stopRequested = false;
+        setBusy(true);
+        appendMessage("system", "停止请求失败");
+      }
     }
 
-    function formatTime(seconds) {
-      return new Date(seconds * 1000).toLocaleString();
+    function toSeconds(value) { return value ? String(new Date(value).getTime() / 1000) : ""; }
+    function toDatetimeLocal(seconds) {
+      const date = new Date(seconds * 1000);
+      const offsetMs = date.getTimezoneOffset() * 60000;
+      return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
     }
+    function formatTime(seconds) { return new Date(seconds * 1000).toLocaleString(); }
+    function compactJson(value) { return JSON.stringify(value || {}); }
 
-    function compactJson(value) {
-      return JSON.stringify(value || {});
-    }
+    document.getElementById("prompt").addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        planIntent();
+      }
+    });
 
     async function loadLogs() {
       const params = new URLSearchParams();
@@ -239,10 +401,12 @@
       const start = toSeconds(document.getElementById("logStart").value);
       const end = toSeconds(document.getElementById("logEnd").value);
       const q = document.getElementById("logQuery").value.trim();
+      const conversationId = document.getElementById("logConversation").value.trim();
       if (node) params.set("node_id", node);
       if (start) params.set("start_time", start);
       if (end) params.set("end_time", end);
       if (q) params.set("q", q);
+      if (conversationId) params.set("conversation_id", conversationId);
       params.set("limit", "100");
       const res = await fetch(`/api/logs?${params.toString()}`);
       const data = await res.json();
@@ -250,13 +414,54 @@
         <tr>
           <td>${escapeHtml(log.display_name || log.node_id)}<div class="meta">${escapeHtml(log.node_id)}</div></td>
           <td>${escapeHtml(log.operation)}</td>
+          <td><code>${escapeHtml(log.conversation_id || "-")}</code></td>
           <td>${log.ok ? "成功" : "失败"}</td>
           <td>${formatTime(log.started_at)}</td>
           <td>${log.duration_ms} ms</td>
           <td><code>${escapeHtml(compactJson(log.params))}</code></td>
           <td><code>${escapeHtml(compactJson(log.result))}</code></td>
-        </tr>
-      `).join("");
+        </tr>`).join("");
+    }
+
+    async function loadKb() {
+      const res = await fetch("/api/kb");
+      const data = await res.json();
+      document.getElementById("documents").innerHTML = (data.documents || []).map(doc => `
+        <div class="doc">
+          <strong>${escapeHtml(doc.filename)}</strong>
+          <div class="meta">${new Date(doc.created_at * 1000).toLocaleString()} · ${doc.size_bytes} bytes</div>
+          <div class="actions">
+            <button class="secondary" onclick="previewKb('${escapeHtml(doc.doc_id)}')">预览</button>
+            <button class="secondary" onclick="location.href='/api/kb/${encodeURIComponent(doc.doc_id)}/download'">下载</button>
+            <button class="danger" onclick="deleteKb('${escapeHtml(doc.doc_id)}')">删除</button>
+          </div>
+        </div>`).join("");
+    }
+
+    async function uploadKb() {
+      const input = document.getElementById("kbFile");
+      if (!input.files.length) return;
+      const form = new FormData();
+      form.append("file", input.files[0]);
+      const res = await fetch("/api/kb", {method: "POST", body: form});
+      if (!res.ok) {
+        const data = await res.json();
+        document.getElementById("preview").textContent = data.detail || "上传失败";
+        return;
+      }
+      input.value = "";
+      await loadKb();
+    }
+
+    async function previewKb(docId) {
+      const res = await fetch(`/api/kb/${encodeURIComponent(docId)}/preview`);
+      document.getElementById("preview").textContent = await res.text();
+    }
+
+    async function deleteKb(docId) {
+      await fetch(`/api/kb/${encodeURIComponent(docId)}`, {method: "DELETE"});
+      document.getElementById("preview").textContent = "";
+      await loadKb();
     }
 
     loadNodes();

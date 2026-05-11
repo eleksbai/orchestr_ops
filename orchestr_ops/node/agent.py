@@ -9,7 +9,7 @@ from .logs import build_execution_log
 from orchestr_ops.operations import execute_operation
 
 
-async def run_private_agent(node_id: str, relay_url: str) -> None:
+async def run_private_agent(node_id: str, relay_url: str, commands_config_path: str = "config/commands.json") -> None:
     import websockets
 
     ws_url = relay_url.rstrip("/").replace("http://", "ws://").replace("https://", "wss://")
@@ -44,7 +44,7 @@ async def run_private_agent(node_id: str, relay_url: str) -> None:
                             received_at = time.time()
                             started_at = time.time()
                             params = message.get("params") or {}
-                            result = await execute_operation(node_id, message["operation"], params)
+                            result = await execute_operation(node_id, message["operation"], params, commands_config_path)
                             finished_at = time.time()
                             log = build_execution_log(
                                 node_id=node_id,
@@ -55,6 +55,7 @@ async def run_private_agent(node_id: str, relay_url: str) -> None:
                                 received_at=received_at,
                                 started_at=started_at,
                                 finished_at=finished_at,
+                                conversation_id=message.get("conversation_id"),
                             )
                             pending_logs[log["log_id"]] = log
                             await send_json({"type": "task_result", "task_id": message["task_id"], "result": result})
