@@ -25,6 +25,7 @@ Do not commit generated Python files, build artifacts, or virtual environments; 
 - `uv sync`: installs dependencies and the editable package into `.venv`.
 - `.venv/bin/python run_brain.py init-config`: creates the default LangChain LLM config at `config/llm.json`.
 - `.venv/bin/python run_brain.py init-blacklist`: creates the default Brain-side high-risk blacklist at `config/blacklist.json`.
+- `.venv/bin/python run_brain.py init-security`: creates the default security config and Brain keypair at `config/security.json`.
 - `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001`: starts the Brain UI/API service from the root entry point.
 - `.venv/bin/python run_brain.py --entry http://127.0.0.1:9001 --db-path var/orchestr_ops.sqlite3`: starts Brain with an explicit SQLite log database.
 - `.venv/bin/python run_node.py init-commands`: creates the default Node command templates at `config/commands.json`.
@@ -62,4 +63,4 @@ Pull requests should include a short description, the reason for the change, and
 
 ## Security & Configuration Tips
 
-Do not commit secrets, local environment files, machine-specific configuration, runtime SQLite files, or knowledge-base data. `config/llm.json`, `var/`, and `data/kb/` are ignored. Brain owns planning, auditing, and blacklist firewall checks; Node only executes predefined operations from fixed command templates.
+Do not commit secrets, local environment files, machine-specific configuration, runtime SQLite files, or knowledge-base data. `config/llm.json`, `config/security.json`, Brain key files, `var/`, and `data/kb/` are ignored. Brain owns planning, auditing, and blacklist firewall checks; Node only executes predefined operations from fixed command templates.

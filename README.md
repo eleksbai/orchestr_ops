@@ -8,6 +8,7 @@
 uv sync
 .venv/bin/python run_brain.py init-config
 .venv/bin/python run_brain.py init-blacklist
+.venv/bin/python run_brain.py init-security
 .venv/bin/python run_node.py init-commands
 .venv/bin/python run_node.py --id relay-a --port 9001
 ```
@@ -36,6 +37,7 @@ uv sync
 .venv/bin/python run_node.py --id relay-a --port 9001
 .venv/bin/python run_node.py --private --id private-b --relay http://127.0.0.1:9001
 .venv/bin/python run_brain.py init-blacklist --path config/blacklist.json
+.venv/bin/python run_brain.py init-security --path config/security.json
 .venv/bin/python run_node.py init-commands --path config/commands.json
 ```
 
@@ -63,6 +65,8 @@ uv sync
 - 固定 argv 模板操作：`process_list`、`service_status_shell`、`journal_tail`、`service_reload`、`service_restart`
 
 大模型配置默认生成到 `config/llm.json`，只包含平台、模型和对应 API Key，不写入 URL。也可以用 `api_key_env` 改为从环境变量读取。`config/llm.json` 已加入忽略列表，避免误提交密钥。
+
+安全配置默认生成到 `config/security.json`，同时生成 Brain Ed25519 公私钥。默认 `enabled: false`，本地开发仍走明文；启用后 Brain 与 Node 先握手协商动态会话密钥，POST 请求体、所有响应体和私网 WebSocket 消息体会加密，GET query 参数保持明文。
 
 Brain 负责所有安全边界：规划后由大模型审计是否可自动放行，黑名单防火墙命中时必须人工确认。黑名单配置默认路径为 `config/blacklist.json`。没有白名单配置；一般指令是否自动执行由大模型审计决定，审计失败默认转人工确认。
 

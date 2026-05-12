@@ -27,3 +27,6 @@ data/kb/
 
 # Local secrets
 config/llm.json
+config/security.json
+config/brain_private.pem
+config/brain_public.pem

@@ -20,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--private", action="store_true")
     parser.add_argument("--relay", default="http://127.0.0.1:9001")
     parser.add_argument("--commands-config", default="config/commands.json")
+    parser.add_argument("--security-config", default="config/security.json")
     return parser
 
 
@@ -43,13 +44,19 @@ def main() -> None:
     args = parser.parse_args()
     node_id = args.id or default_node_id()
     if args.private:
-        asyncio.run(run_private_agent(node_id, args.relay, args.commands_config))
+        asyncio.run(run_private_agent(node_id, args.relay, args.commands_config, args.security_config))
         return
 
     if args.port is None:
         parser.error("orchestr-node requires --port unless --private is set")
     public_url = args.public_url or f"http://{args.host}:{args.port}"
-    app = create_node_app(node_id, public_url, public_enabled=True, commands_config_path=args.commands_config)
+    app = create_node_app(
+        node_id,
+        public_url,
+        public_enabled=True,
+        commands_config_path=args.commands_config,
+        security_config_path=args.security_config,
+    )
     uvicorn.run(app, host=args.host, port=args.port)
 
 

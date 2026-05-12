@@ -5,7 +5,7 @@ import sys
 
 import uvicorn
 
-from orchestr_ops.brain.app import create_brain_app, init_blacklist_config
+from orchestr_ops.brain.app import create_brain_app, init_blacklist_config, init_security_config
 from orchestr_ops.llm import write_default_llm_config
 
 
@@ -17,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db-path", default="var/orchestr_ops.sqlite3")
     parser.add_argument("--llm-config", default="config/llm.json")
     parser.add_argument("--blacklist-config", default="config/blacklist.json")
+    parser.add_argument("--security-config", default="config/security.json")
     parser.add_argument("--kb-root", default="data/kb")
     parser.add_argument("--max-planning-rounds", type=int, default=3)
     return parser
@@ -36,6 +37,13 @@ def build_blacklist_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_security_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="orchestr-brain init-security")
+    parser.add_argument("--path", default="config/security.json")
+    parser.add_argument("--force", action="store_true")
+    return parser
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "init-config":
         args = build_init_parser().parse_args(sys.argv[2:])
@@ -47,6 +55,11 @@ def main() -> None:
         path = init_blacklist_config(args.path, force=args.force)
         print(f"Created blacklist config: {path}")
         return
+    if len(sys.argv) > 1 and sys.argv[1] == "init-security":
+        args = build_security_parser().parse_args(sys.argv[2:])
+        path = init_security_config(args.path, force=args.force)
+        print(f"Created security config: {path}")
+        return
 
     args = build_parser().parse_args()
     app = create_brain_app(
@@ -56,6 +69,7 @@ def main() -> None:
         args.blacklist_config,
         args.kb_root,
         args.max_planning_rounds,
+        args.security_config,
     )
     uvicorn.run(app, host=args.host, port=args.port)
 

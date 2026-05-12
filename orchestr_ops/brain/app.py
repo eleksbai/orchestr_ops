@@ -16,6 +16,7 @@ from .blacklist import find_blacklist_matches, load_blacklist, write_default_bla
 from .client import node_get, node_post
 from .kb import KnowledgeBase
 from .log_store import LogStore
+from orchestr_ops.security import BrainSecurity, write_default_security_config
 
 
 def create_brain_app(
@@ -25,6 +26,7 @@ def create_brain_app(
     blacklist_config_path: str | Path = "config/blacklist.json",
     kb_root: str | Path = "data/kb",
     max_planning_rounds: int = 3,
+    security_config_path: str | Path = "config/security.json",
 ) -> FastAPI:
     app = FastAPI(title="orchestr-ops brain")
     llm = ConfiguredLLMPlanner(llm_config_path)
@@ -32,6 +34,8 @@ def create_brain_app(
     app.state.log_store = LogStore(db_path)
     app.state.blacklist_config_path = Path(blacklist_config_path)
     app.state.kb = KnowledgeBase(kb_root, llm_config_path)
+    app.state.security = BrainSecurity(security_config_path)
+    app.state.log_store.security = app.state.security
     app.state.plans = {}
     app.state.runs = {}
     app.state.max_planning_rounds = max(1, max_planning_rounds)
@@ -46,7 +50,14 @@ def create_brain_app(
 
     @app.patch("/api/nodes/{node_id}")
     async def update_node(node_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        node = app.state.log_store.update_node_display_name(node_id, payload.get("display_name"))
+        if "display_name" not in payload and "favorite" not in payload:
+            raise HTTPException(status_code=400, detail="missing update fields")
+        kwargs: dict[str, Any] = {}
+        if "display_name" in payload:
+            kwargs["display_name"] = payload.get("display_name")
+        if "favorite" in payload:
+            kwargs["favorite"] = payload.get("favorite")
+        node = app.state.log_store.update_node_settings(node_id, **kwargs)
         return {"ok": True, "node": node}
 
     @app.post("/api/intent")
@@ -64,7 +75,7 @@ def create_brain_app(
         nodes_payload = await sync_nodes(app.state.entry_node, app.state.log_store)
         available_nodes = nodes_payload.get("members", [])
         knowledge_refs = search_knowledge(app.state.kb, prompt)
-        available_operations = await node_operations(app.state.entry_node)
+        available_operations = await node_operations(app.state.entry_node, app.state.security)
         try:
             plan = llm.plan_steps(prompt, available_nodes, knowledge_refs, available_operations)
         except ValueError as exc:
@@ -131,6 +142,7 @@ def create_brain_app(
                 app.state.max_planning_rounds,
                 app.state.blacklist_config_path,
                 conversation_id,
+                app.state.security,
             )
             await sync_node_logs(app.state.entry_node, app.state.log_store)
             response["auto_executed"] = True
@@ -161,7 +173,7 @@ def create_brain_app(
         run_state = create_run_state(app.state.runs, run_id)
         nodes_payload = await sync_nodes(app.state.entry_node, app.state.log_store)
         available_nodes = nodes_payload.get("members", [])
-        available_operations = await node_operations(app.state.entry_node)
+        available_operations = await node_operations(app.state.entry_node, app.state.security)
         adaptive_result = await execute_adaptive_plan(
             app.state.entry_node,
             llm,
@@ -174,6 +186,7 @@ def create_brain_app(
             app.state.max_planning_rounds,
             app.state.blacklist_config_path,
             conversation_id,
+            app.state.security,
         )
         await sync_node_logs(app.state.entry_node, app.state.log_store)
         response = saved["response"] | {
@@ -229,6 +242,7 @@ def create_brain_app(
                 "target_node_ids": targets,
                 "params": params,
             },
+            app.state.security,
         )
         await sync_node_logs(app.state.entry_node, app.state.log_store)
         execution_summary = summarize_legacy_task_result(result)
@@ -335,21 +349,25 @@ def init_blacklist_config(path: str | Path, *, force: bool = False) -> Path:
     return write_default_blacklist_config(path, force=force)
 
 
+def init_security_config(path: str | Path, *, force: bool = False) -> Path:
+    return write_default_security_config(path, force=force)
+
+
 async def sync_node_logs(entry_node: str, store: LogStore) -> int:
     query = urlencode({"limit": 1000})
-    payload = await node_get(entry_node, f"/node/logs?{query}")
+    payload = await node_get(entry_node, f"/node/logs?{query}", getattr(store, "security", None))
     return store.insert_many(payload.get("logs") or [])
 
 
 async def sync_nodes(entry_node: str, store: LogStore) -> dict[str, Any]:
-    payload = await node_get(entry_node, "/node/peers")
+    payload = await node_get(entry_node, "/node/peers", getattr(store, "security", None))
     store.upsert_nodes(payload.get("members") or [])
     return {"self": payload.get("self"), "members": store.list_nodes()}
 
 
-async def node_operations(entry_node: str) -> list[str]:
+async def node_operations(entry_node: str, security: BrainSecurity | None = None) -> list[str]:
     try:
-        payload = await node_get(entry_node, "/node/operations")
+        payload = await node_get(entry_node, "/node/operations", security)
     except Exception:
         return []
     return [str(item) for item in payload.get("operations") or []]
@@ -417,6 +435,7 @@ async def execute_plan(
     plan: PlanResult,
     run_state: dict[str, Any] | None = None,
     conversation_id: str | None = None,
+    security: BrainSecurity | None = None,
 ) -> dict[str, Any]:
     step_results: list[dict[str, Any]] = []
     skipped_steps: list[dict[str, Any]] = []
@@ -428,16 +447,16 @@ async def execute_plan(
             break
         params = dict(step.params)
         targets = params.pop("target_node_ids", ["all"])
-        result = await node_post(
-            entry_node,
-            "/node/tasks",
-            {
-                "conversation_id": conversation_id,
-                "operation": step.operation,
-                "target_node_ids": targets,
-                "params": params,
-            },
-        )
+        payload = {
+            "conversation_id": conversation_id,
+            "operation": step.operation,
+            "target_node_ids": targets,
+            "params": params,
+        }
+        if security is None:
+            result = await node_post(entry_node, "/node/tasks", payload)
+        else:
+            result = await node_post(entry_node, "/node/tasks", payload, security)
         step_results.append(
             {
                 "index": index,
@@ -471,6 +490,7 @@ async def execute_adaptive_plan(
     max_rounds: int,
     blacklist_config_path: str | Path,
     conversation_id: str | None = None,
+    security: BrainSecurity | None = None,
 ) -> dict[str, Any]:
     current_plan = initial_plan
     rounds: list[dict[str, Any]] = []
@@ -514,7 +534,7 @@ async def execute_adaptive_plan(
             run_state["status"] = "review"
             break
 
-        execution = await execute_plan(entry_node, current_plan, run_state, conversation_id)
+        execution = await execute_plan(entry_node, current_plan, run_state, conversation_id, security)
         round_summary = summarize_execution(execution)
         all_steps.extend(execution.get("steps") or [])
         all_skipped_steps.extend(execution.get("skipped_steps") or [])

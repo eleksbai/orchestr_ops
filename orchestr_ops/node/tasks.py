@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from orchestr_ops.operations import execute_operation
+from orchestr_ops.security import NodeSecurity, PeerClientSecurity
 
 from .logs import build_execution_log
 from .state import NodeState
@@ -19,6 +20,8 @@ async def run_on_target(
     params: dict[str, Any],
     task_id: str,
     conversation_id: str | None = None,
+    auth: dict[str, Any] | None = None,
+    security: NodeSecurity | None = None,
 ) -> dict[str, Any]:
     if target == state.node_id:
         received_at = time.time()
@@ -44,15 +47,21 @@ async def run_on_target(
         websocket = state.private_sockets[target]
         future = asyncio.get_running_loop().create_future()
         state.pending_private[task_id] = future
-        await websocket.send_json(
-            {
-                "type": "task",
-                "task_id": task_id,
-                "conversation_id": conversation_id,
-                "operation": operation,
-                "params": params,
-            }
-        )
+        message = {
+            "type": "task",
+            "task_id": task_id,
+            "conversation_id": conversation_id,
+            "operation": operation,
+            "params": params,
+            "auth": auth,
+        }
+        if security and security.enabled:
+            session_id = state.private_secure_sessions.get(target)
+            if not session_id:
+                state.pending_private.pop(task_id, None)
+                return {"ok": False, "error": "private node has no secure session"}
+            message = {"secure": security.encrypt_for_session(session_id, message)}
+        await websocket.send_json(message)
         try:
             return await asyncio.wait_for(future, timeout=10)
         except TimeoutError:
@@ -70,16 +79,24 @@ async def run_on_target(
         return {"ok": False, "error": "target has no reachable relay"}
 
     async with httpx.AsyncClient(timeout=12, trust_env=False) as client:
-        response = await client.post(
-            f"{relay_address.rstrip('/')}/node/tasks",
-            json={
-                "task_id": task_id,
-                "conversation_id": conversation_id,
-                "operation": operation,
-                "target_node_ids": [target],
-                "params": params,
-            },
-        )
+        forwarded_payload = {
+            "task_id": task_id,
+            "conversation_id": conversation_id,
+            "operation": operation,
+            "target_node_ids": [target],
+            "params": params,
+            "auth": auth,
+        }
+        if security and security.enabled:
+            peer = PeerClientSecurity(state.security_config_path)
+            handshake = await client.post(f"{relay_address.rstrip('/')}/node/security/peer-handshake", json=peer.create_handshake())
+            handshake.raise_for_status()
+            peer.accept_handshake(handshake.json())
+            response = await client.post(f"{relay_address.rstrip('/')}/node/tasks", json=peer.encrypt_request(forwarded_payload))
+        else:
+            response = await client.post(f"{relay_address.rstrip('/')}/node/tasks", json=forwarded_payload)
         response.raise_for_status()
         forwarded = response.json()
+        if security and security.enabled:
+            forwarded = peer.decrypt_response(forwarded)
     return forwarded["results"].get(target, {"ok": False, "error": "missing forwarded result"})

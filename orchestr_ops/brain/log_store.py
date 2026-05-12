@@ -6,6 +6,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+NODE_STALE_SECONDS = 5 * 60
+_UNSET = object()
+
 
 class LogStore:
     def __init__(self, db_path: str | Path) -> None:
@@ -72,6 +75,7 @@ class LogStore:
                     public_enabled INTEGER NOT NULL,
                     relay_id TEXT,
                     online INTEGER NOT NULL,
+                    favorite INTEGER NOT NULL DEFAULT 0,
                     first_seen REAL NOT NULL,
                     last_seen REAL NOT NULL
                 )
@@ -87,18 +91,19 @@ class LogStore:
                 if not node_id:
                     continue
                 existing = connection.execute(
-                    "SELECT first_seen, display_name FROM nodes WHERE node_id = ?",
+                    "SELECT first_seen, display_name, favorite FROM nodes WHERE node_id = ?",
                     (node_id,),
                 ).fetchone()
                 first_seen = existing["first_seen"] if existing else now
                 display_name = existing["display_name"] if existing else None
+                favorite = existing["favorite"] if existing else 0
                 connection.execute(
                     """
                     INSERT INTO nodes (
                         node_id, display_name, address, public_enabled, relay_id,
-                        online, first_seen, last_seen
+                        online, favorite, first_seen, last_seen
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(node_id) DO UPDATE SET
                         address = excluded.address,
                         public_enabled = excluded.public_enabled,
@@ -113,50 +118,74 @@ class LogStore:
                         1 if node.get("public_enabled") else 0,
                         node.get("relay_id"),
                         1 if node.get("online") else 0,
+                        favorite,
                         first_seen,
                         float(node.get("last_seen") or now),
                     ),
                 )
 
-    def update_node_display_name(self, node_id: str, display_name: str | None) -> dict[str, Any]:
-        clean_name = (display_name or "").strip() or None
+    def update_node_settings(
+        self,
+        node_id: str,
+        *,
+        display_name: Any = _UNSET,
+        favorite: Any = _UNSET,
+    ) -> dict[str, Any]:
         now = time.time()
+        updates: list[str] = []
+        values: list[Any] = []
+        if display_name is not _UNSET:
+            clean_name = (str(display_name) if display_name is not None else "").strip() or None
+            updates.append("display_name = ?")
+            values.append(clean_name)
+        if favorite is not _UNSET:
+            updates.append("favorite = ?")
+            values.append(1 if favorite else 0)
         with self._connect() as connection:
             existing = connection.execute("SELECT node_id FROM nodes WHERE node_id = ?", (node_id,)).fetchone()
             if existing:
-                connection.execute(
-                    "UPDATE nodes SET display_name = ?, last_seen = ? WHERE node_id = ?",
-                    (clean_name, now, node_id),
-                )
+                if updates:
+                    connection.execute(f"UPDATE nodes SET {', '.join(updates)} WHERE node_id = ?", (*values, node_id))
             else:
+                clean_name = None
+                if display_name is not _UNSET:
+                    clean_name = (str(display_name) if display_name is not None else "").strip() or None
+                clean_favorite = 1 if favorite else 0 if favorite is not _UNSET else 0
                 connection.execute(
                     """
                     INSERT INTO nodes (
                         node_id, display_name, address, public_enabled, relay_id,
-                        online, first_seen, last_seen
+                        online, favorite, first_seen, last_seen
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (node_id, clean_name, None, 0, None, 0, now, now),
+                    (node_id, clean_name, None, 0, None, 0, clean_favorite, now, now),
                 )
         return self.get_node(node_id)
 
+    def update_node_display_name(self, node_id: str, display_name: str | None) -> dict[str, Any]:
+        return self.update_node_settings(node_id, display_name=display_name)
+
     def list_nodes(self) -> list[dict[str, Any]]:
+        cutoff = time.time() - NODE_STALE_SECONDS
         with self._connect() as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM nodes
-                ORDER BY COALESCE(NULLIF(display_name, ''), node_id)
-                """
+                WHERE favorite = 1 OR last_seen >= ?
+                ORDER BY favorite DESC, CASE WHEN last_seen >= ? THEN 1 ELSE 0 END DESC,
+                         COALESCE(NULLIF(display_name, ''), node_id) COLLATE NOCASE, node_id
+                """,
+                (cutoff, cutoff),
             ).fetchall()
-        return [self._row_to_node(row) for row in rows]
+        return [self._row_to_node(row, cutoff=cutoff) for row in rows]
 
     def get_node(self, node_id: str) -> dict[str, Any]:
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM nodes WHERE node_id = ?", (node_id,)).fetchone()
         if row is None:
             raise KeyError(node_id)
-        return self._row_to_node(row)
+        return self._row_to_node(row, cutoff=time.time() - NODE_STALE_SECONDS)
 
     def insert_many(self, logs: list[dict[str, Any]]) -> int:
         rows = [
@@ -314,14 +343,18 @@ class LogStore:
         }
 
     @staticmethod
-    def _row_to_node(row: sqlite3.Row) -> dict[str, Any]:
+    def _row_to_node(row: sqlite3.Row, *, cutoff: float | None = None) -> dict[str, Any]:
+        online = bool(row["online"])
+        if cutoff is not None:
+            online = float(row["last_seen"]) >= cutoff
         return {
             "node_id": row["node_id"],
             "display_name": row["display_name"],
             "address": row["address"],
             "public_enabled": bool(row["public_enabled"]),
             "relay_id": row["relay_id"],
-            "online": bool(row["online"]),
+            "online": online,
+            "favorite": bool(row["favorite"]),
             "first_seen": row["first_seen"],
             "last_seen": row["last_seen"],
         }

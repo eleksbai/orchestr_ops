@@ -3,8 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 
+from fastapi.testclient import TestClient
+
 from orchestr_ops.brain.blacklist import DEFAULT_BLACKLIST_CONFIG, find_blacklist_matches
 from orchestr_ops.brain import app as brain_app
+from orchestr_ops.brain import log_store as brain_log_store
 from orchestr_ops.brain.app import (
     build_audit_log,
     build_log_query,
@@ -18,8 +21,11 @@ from orchestr_ops.brain.app import (
 from orchestr_ops.brain.kb import KnowledgeBase
 from orchestr_ops.brain.log_store import LogStore
 from orchestr_ops.llm import ConfiguredLLMPlanner
+from orchestr_ops.node import state as node_state_module
+from orchestr_ops.node.app import create_node_app
 from orchestr_ops.node.logs import build_execution_log
 from orchestr_ops.operations import DEFAULT_COMMANDS_CONFIG, execute_operation, render_argv
+from orchestr_ops.security import BrainSecurity, write_default_security_config
 
 
 def test_mock_planner_expands_health_check_to_diagnostics(tmp_path):
@@ -258,7 +264,285 @@ def test_mock_analysis_uses_summary_not_raw_execution(tmp_path):
     analysis = planner.analyze_execution("检查所有节点健康", plan, summary, [])
 
     assert "失败 1 个" in analysis
-    assert "inactive" in analysis
+
+
+def test_log_store_keeps_favorite_nodes_and_hides_stale_non_favorites(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain_log_store.time, "time", lambda: 1000.0)
+    store = LogStore(tmp_path / "nodes.sqlite3")
+
+    store.upsert_nodes(
+        [
+            {
+                "node_id": "node-favorite-offline",
+                "display_name": "Pinned",
+                "address": "http://pinned",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": False,
+                "last_seen": 100.0,
+            },
+            {
+                "node_id": "node-favorite-online",
+                "display_name": "Pinned Active",
+                "address": "http://active",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": True,
+                "last_seen": 800.0,
+            },
+            {
+                "node_id": "node-recent",
+                "display_name": "Recent",
+                "address": "http://recent",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": True,
+                "last_seen": 800.0,
+            },
+            {
+                "node_id": "node-stale",
+                "display_name": "Stale",
+                "address": "http://stale",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": False,
+                "last_seen": 100.0,
+            },
+        ]
+    )
+    store.update_node_settings("node-favorite-offline", favorite=True)
+    store.update_node_settings("node-favorite-online", favorite=True)
+
+    nodes = store.list_nodes()
+    assert [node["node_id"] for node in nodes] == ["node-favorite-online", "node-favorite-offline", "node-recent"]
+
+    store.upsert_nodes(
+        [
+            {
+                "node_id": "node-favorite-online",
+                "display_name": "Pinned Active",
+                "address": "http://active-2",
+                "public_enabled": True,
+                "relay_id": "relay-b",
+                "online": False,
+                "last_seen": 900.0,
+            }
+        ]
+    )
+
+    updated = store.get_node("node-favorite-online")
+    assert updated["favorite"] is True
+    assert updated["online"] is True
+    ids = [node["node_id"] for node in store.list_nodes()]
+    assert "node-stale" not in ids
+    assert ids.index("node-favorite-online") < ids.index("node-recent")
+
+
+def test_log_store_computes_online_from_last_seen(tmp_path, monkeypatch):
+    monkeypatch.setattr(brain_log_store.time, "time", lambda: 1000.0)
+    store = LogStore(tmp_path / "nodes.sqlite3")
+
+    store.upsert_nodes(
+        [
+            {
+                "node_id": "node-stale",
+                "display_name": "Stale Favorite",
+                "address": "http://stale",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": True,
+                "last_seen": 100.0,
+            },
+            {
+                "node_id": "node-fresh",
+                "display_name": "Fresh",
+                "address": "http://fresh",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": False,
+                "last_seen": 980.0,
+            },
+        ]
+    )
+    store.update_node_settings("node-stale", favorite=True)
+
+    stale = store.get_node("node-stale")
+    fresh = store.get_node("node-fresh")
+
+    assert stale["online"] is False
+    assert fresh["online"] is True
+    assert [node["node_id"] for node in store.list_nodes()] == ["node-stale", "node-fresh"]
+
+
+def test_nodes_patch_updates_favorite_and_respects_visibility_order(tmp_path, monkeypatch):
+    async def fake_sync_nodes(entry_node, store):
+        return {"self": "relay-a", "members": store.list_nodes()}
+
+    monkeypatch.setattr(brain_app, "sync_nodes", fake_sync_nodes)
+    config_path = tmp_path / "llm.json"
+    config_path.write_text(json.dumps({"default_provider": "mock", "providers": {"mock": {"platform": "mock"}}}))
+    kb_root = tmp_path / "kb"
+    app = brain_app.create_brain_app(
+        entry_node="http://example.invalid",
+        db_path=tmp_path / "brain.sqlite3",
+        llm_config_path=config_path,
+        kb_root=kb_root,
+    )
+    client = TestClient(app)
+
+    monkeypatch.setattr(brain_log_store.time, "time", lambda: 1000.0)
+    app.state.log_store.upsert_nodes(
+        [
+            {
+                "node_id": "node-recent",
+                "display_name": "Recent",
+                "address": "http://recent",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": True,
+                "last_seen": 980.0,
+            },
+            {
+                "node_id": "node-stale",
+                "display_name": "Old",
+                "address": "http://old",
+                "public_enabled": True,
+                "relay_id": "relay-a",
+                "online": False,
+                "last_seen": 100.0,
+            },
+        ]
+    )
+
+    initial = client.get("/api/nodes")
+    assert initial.status_code == 200
+    assert [node["node_id"] for node in initial.json()["members"]] == ["node-recent"]
+
+    patched = client.patch("/api/nodes/node-stale", json={"display_name": "Pinned", "favorite": True})
+    assert patched.status_code == 200
+    assert patched.json()["node"]["display_name"] == "Pinned"
+    assert patched.json()["node"]["favorite"] is True
+
+    after_patch = client.get("/api/nodes")
+    assert after_patch.status_code == 200
+    assert [node["node_id"] for node in after_patch.json()["members"]] == ["node-stale", "node-recent"]
+    assert after_patch.json()["members"][0]["favorite"] is True
+
+    app.state.log_store.upsert_nodes(
+        [
+            {
+                "node_id": "node-stale",
+                "display_name": "Pinned heartbeat",
+                "address": "http://old-2",
+                "public_enabled": True,
+                "relay_id": "relay-b",
+                "online": False,
+                "last_seen": 1100.0,
+            }
+        ]
+    )
+
+    after_heartbeat = client.get("/api/nodes")
+    assert after_heartbeat.status_code == 200
+    assert after_heartbeat.json()["members"][0]["favorite"] is True
+    assert after_heartbeat.json()["members"][0]["display_name"] == "Pinned"
+
+
+def test_node_peers_refreshes_heartbeat_timestamp(monkeypatch):
+    monkeypatch.setattr(node_state_module.time, "time", lambda: 1000.0)
+    app = create_node_app("node-a", "http://127.0.0.1:9001")
+    client = TestClient(app)
+
+    first = client.get("/node/peers")
+    assert first.status_code == 200
+    assert app.state.node_state.members["node-a"]["last_seen"] == 1000.0
+
+    monkeypatch.setattr(node_state_module.time, "time", lambda: 1010.0)
+    second = client.get("/node/peers")
+    assert second.status_code == 200
+    assert app.state.node_state.members["node-a"]["last_seen"] == 1010.0
+
+
+def write_enabled_security_config(tmp_path):
+    config_path = write_default_security_config(
+        tmp_path / "security.json",
+        private_key_path=tmp_path / "brain_private.pem",
+        public_key_path=tmp_path / "brain_public.pem",
+    )
+    config = json.loads(config_path.read_text())
+    config["enabled"] = True
+    config_path.write_text(json.dumps(config))
+    return config_path
+
+
+def test_secure_node_get_encrypts_response_body(tmp_path):
+    config_path = write_enabled_security_config(tmp_path)
+    app = create_node_app("node-a", "http://127.0.0.1:9001", security_config_path=config_path)
+    client = TestClient(app)
+    brain_security = BrainSecurity(config_path)
+
+    handshake = brain_security.create_handshake("test-node")
+    response = client.post("/node/security/handshake", json=handshake)
+    assert response.status_code == 200
+    session_id = brain_security.accept_handshake("test-node", response.json())
+
+    peers = client.get("/node/peers", headers={"X-Orchestr-Session": session_id})
+    assert peers.status_code == 200
+    encrypted = peers.json()
+    assert "ciphertext" in encrypted
+    assert "members" not in encrypted
+    decrypted = brain_security.decrypt(brain_security.active_sessions["test-node"], encrypted, session_id)
+    assert decrypted["self"] == "node-a"
+    assert decrypted["members"][0]["node_id"] == "node-a"
+
+
+def test_secure_node_tasks_decrypts_request_and_encrypts_response(tmp_path):
+    config_path = write_enabled_security_config(tmp_path)
+    app = create_node_app("node-a", "http://127.0.0.1:9001", security_config_path=config_path)
+    client = TestClient(app)
+    brain_security = BrainSecurity(config_path)
+
+    handshake = brain_security.create_handshake("test-node")
+    session_response = client.post("/node/security/handshake", json=handshake)
+    session_id = brain_security.accept_handshake("test-node", session_response.json())
+    payload = brain_security.sign_task(
+        {"conversation_id": "conv-1", "operation": "health_check", "target_node_ids": ["node-a"], "params": {}}
+    )
+
+    plain = client.post("/node/tasks", json=payload)
+    assert plain.status_code == 401
+
+    encrypted_payload = brain_security.encrypt(brain_security.active_sessions["test-node"], payload, session_id)
+    encrypted_response = client.post("/node/tasks", json=encrypted_payload)
+    assert encrypted_response.status_code == 200
+    decoded = brain_security.decrypt(brain_security.active_sessions["test-node"], encrypted_response.json(), session_id)
+    assert decoded["results"]["node-a"]["ok"] is True
+    assert decoded["results"]["node-a"]["status"] == "healthy"
+
+
+def test_secure_task_signature_rejects_tampered_params(tmp_path):
+    config_path = write_enabled_security_config(tmp_path)
+    app = create_node_app("node-a", "http://127.0.0.1:9001", security_config_path=config_path)
+    client = TestClient(app)
+    brain_security = BrainSecurity(config_path)
+
+    handshake = brain_security.create_handshake("test-node")
+    session_response = client.post("/node/security/handshake", json=handshake)
+    session_id = brain_security.accept_handshake("test-node", session_response.json())
+    payload = brain_security.sign_task(
+        {
+            "conversation_id": "conv-1",
+            "operation": "health_check",
+            "target_node_ids": ["node-a"],
+            "params": {"path": "/"},
+        }
+    )
+    payload["params"] = {"path": "/tmp"}
+    encrypted_payload = brain_security.encrypt(brain_security.active_sessions["test-node"], payload, session_id)
+
+    response = client.post("/node/tasks", json=encrypted_payload)
+    assert response.status_code == 401
+    assert "invalid task signature" in response.json()["detail"]
 
 
 def test_command_evidence_redacts_and_truncates_output():

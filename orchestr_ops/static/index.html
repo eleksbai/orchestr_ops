@@ -25,6 +25,9 @@
     .chat-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; }
     .node, .doc { border: 1px solid #e1e6ef; border-radius: 6px; padding: 10px; margin-bottom: 8px; }
     .node strong, .doc strong { display: block; font-size: 14px; }
+    .node-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+    .node-title { min-width: 0; }
+    .node-title strong { display: block; }
     .node-edit { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
     .meta { color: #64748b; font-size: 12px; margin-top: 3px; }
     .messages { min-height: 420px; max-height: 60vh; overflow: auto; border: 1px solid #e1e6ef; border-radius: 8px; padding: 12px; background: #f8fafc; }
@@ -279,12 +282,19 @@
     async function loadNodes() {
       const res = await fetch("/api/nodes");
       const data = await res.json();
-      document.getElementById("nodes").innerHTML = data.members.map(node => `
+      document.getElementById("nodes").innerHTML = (data.members || []).map(node => `
         <div class="node">
-          <strong>${escapeHtml(node.display_name || node.node_id)}</strong>
+          <div class="node-head">
+            <div class="node-title">
+              <strong>${escapeHtml(node.display_name || node.node_id)}</strong>
+              ${node.favorite ? '<div class="meta">已收藏</div>' : ""}
+            </div>
+            <button class="secondary" aria-pressed="${node.favorite ? "true" : "false"}" title="${node.favorite ? "取消收藏" : "收藏节点"}" onclick="toggleFavorite('${escapeHtml(node.node_id)}', ${node.favorite ? "false" : "true"})">${node.favorite ? "★" : "☆"}</button>
+          </div>
           <div class="meta">id: ${escapeHtml(node.node_id)}</div>
           <div class="meta">${node.public_enabled ? "公网节点" : "私网节点"} · ${node.online ? "在线" : "离线"}</div>
           <div class="meta">relay: ${escapeHtml(node.relay_id || "-")} · address: ${escapeHtml(node.address || "-")}</div>
+          <div class="meta">最后心跳: ${escapeHtml(formatHeartbeat(node.last_seen))}</div>
           <div class="node-edit">
             <input id="name-${escapeHtml(node.node_id)}" value="${escapeHtml(node.display_name || "")}" placeholder="节点名称" />
             <button class="secondary" onclick="saveNodeName('${escapeHtml(node.node_id)}')">保存</button>
@@ -299,6 +309,16 @@
         body: JSON.stringify({display_name: input.value.trim()})
       });
       if (!res.ok) appendMessage("system", (await res.json()).detail || "节点命名失败");
+      await loadNodes();
+    }
+
+    async function toggleFavorite(nodeId, favorite) {
+      const res = await fetch(`/api/nodes/${encodeURIComponent(nodeId)}`, {
+        method: "PATCH",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({favorite})
+      });
+      if (!res.ok) appendMessage("system", (await res.json()).detail || "节点收藏失败");
       await loadNodes();
     }
 
@@ -386,7 +406,22 @@
       return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
     }
     function formatTime(seconds) { return new Date(seconds * 1000).toLocaleString(); }
+    function formatRelativeTime(seconds) {
+      const diff = seconds - Date.now() / 1000;
+      const abs = Math.abs(diff);
+      const rtf = new Intl.RelativeTimeFormat("zh-CN", {numeric: "auto"});
+      if (abs < 60) return rtf.format(Math.round(diff), "second");
+      if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
+      if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
+      return rtf.format(Math.round(diff / 86400), "day");
+    }
+    function formatHeartbeat(seconds) { return `${formatTime(seconds)} · ${formatRelativeTime(seconds)}`; }
     function compactJson(value) { return JSON.stringify(value || {}); }
+    function truncateId(value, head = 10, tail = 4) {
+      const text = String(value || "");
+      if (!text || text.length <= head + tail + 1) return text || "-";
+      return `${text.slice(0, head)}…${text.slice(-tail)}`;
+    }
 
     document.getElementById("prompt").addEventListener("keydown", event => {
       if (event.key === "Enter" && !event.shiftKey) {
@@ -414,7 +449,7 @@
         <tr>
           <td>${escapeHtml(log.display_name || log.node_id)}<div class="meta">${escapeHtml(log.node_id)}</div></td>
           <td>${escapeHtml(log.operation)}</td>
-          <td><code>${escapeHtml(log.conversation_id || "-")}</code></td>
+          <td><code title="${escapeHtml(log.conversation_id || "-")}">${escapeHtml(truncateId(log.conversation_id))}</code></td>
           <td>${log.ok ? "成功" : "失败"}</td>
           <td>${formatTime(log.started_at)}</td>
           <td>${log.duration_ms} ms</td>

@@ -16,8 +16,10 @@ class NodeState:
     public_url: str
     public_enabled: bool = True
     commands_config_path: str = "config/commands.json"
+    security_config_path: str = "config/security.json"
     members: dict[str, dict[str, Any]] = field(default_factory=dict)
     private_sockets: dict[str, WebSocket] = field(default_factory=dict)
+    private_secure_sessions: dict[str, str] = field(default_factory=dict)
     pending_private: dict[str, asyncio.Future] = field(default_factory=dict)
     tasks: dict[str, dict[str, Any]] = field(default_factory=dict)
     logs: NodeLogBuffer = field(default_factory=NodeLogBuffer)
